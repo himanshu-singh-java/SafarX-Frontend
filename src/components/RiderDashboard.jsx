@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getAuthToken, getAuthHeaders, handleAuthResponse, getStorageItem, setStorageItem } from '../utils/auth';
+import { getAuthToken, getAuthHeaders, handleAuthResponse, getStorageItem, setStorageItem, resolveUserName } from '../utils/auth';
 import apiClient from '../utils/apiClient';
 import wsService from '../utils/websocket';
 import LiveRouteMap from './LiveRouteMap';
@@ -211,7 +211,7 @@ export default function RiderDashboard({ token, userEmail, userName: propUserNam
   }, [token]);
 
   useEffect(() => {
-    if (openHistoryTrigger > 0) {
+    if (openHistoryTrigger > 0 && (token || getAuthToken())) {
       setShowHistory(true);
       fetchHistory();
     }
@@ -900,6 +900,11 @@ export default function RiderDashboard({ token, userEmail, userName: propUserNam
   };
 
   const fetchHistory = async (silent = false) => {
+    const activeToken = token || getAuthToken();
+    if (!activeToken) {
+      if (!silent) setLoadingHistory(false);
+      return;
+    }
     if (!silent) setLoadingHistory(true);
     try {
       let targetId = riderId;
@@ -939,8 +944,10 @@ export default function RiderDashboard({ token, userEmail, userName: propUserNam
   };
 
   useEffect(() => {
-    fetchHistory(true);
-  }, [riderId]);
+    if (token || getAuthToken()) {
+      fetchHistory(true);
+    }
+  }, [riderId, token]);
 
   const currentTier = VEHICLE_TIERS.find((v) => v.type === selectedVehicle) || VEHICLE_TIERS[0];
   const currentFare = currentTier.calculateFare(rawDistance);

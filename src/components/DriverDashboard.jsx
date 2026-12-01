@@ -1,175 +1,41 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import wsService from '../utils/websocket';
-import { getAuthHeaders, getAuthToken, getStorageItem, setStorageItem, resolveUserName } from '../utils/auth';
+import {
+  getStorageItem,
+  setStorageItem,
+  clearDriverVehicleCache,
+  resolveUserName,
+  extractDriverVehicleInfo,
+} from '../utils/auth';
 import { registerDriverProfile } from '../utils/driverDirectory';
 import apiClient from '../utils/apiClient';
 import { IS_DEMO_MODE } from '../config';
 
-const KNOWN_DRIVERS = {
-  'harsh@gmail.com': {
-    id: 9,
-    name: 'Harsh Kumar',
+export default function DriverDashboard({ token, userEmail: rawUserEmail }) {
+  const userEmail = (rawUserEmail || '').trim().toLowerCase();
+  const [driverProfile, setDriverProfile] = useState(() => ({
+    id: null,
+    driverId: null,
+    name: resolveUserName(getStorageItem('userName'), userEmail),
     rating: 5.0,
-    vehicleType: 'CAR',
-    model: 'Ertiga',
-    plateNumber: 'HR-09-2023',
-    city: 'Hyderabad',
-    lat: 17.4435,
-    lng: 78.4532,
-  },
-  'sheru@gmail.com': {
-    id: 5,
-    name: 'Sheru',
-    rating: 5.0,
-    vehicleType: 'CAR',
-    model: 'BMW',
-    plateNumber: 'BMW-TS-2026',
-    city: 'Hyderabad',
-    lat: 17.4435,
-    lng: 78.4532,
-  },
-  'sandu@gmail.com': {
-    id: 6,
-    name: 'Sandu',
-    rating: 5.0,
-    vehicleType: 'AUTO',
-    model: 'Bajaj RE Compact',
-    plateNumber: 'BR-03-2345',
-    city: 'Hyderabad',
-    lat: 17.4435,
-    lng: 78.4532,
-  },
-  'kukurji@gmail.com': {
-    id: 7,
-    name: 'Kuku Singh',
-    rating: 5.0,
-    vehicleType: 'AUTO',
-    model: 'Bajaj RE Compact',
-    plateNumber: 'KK-94-2834',
-    city: 'Hyderabad',
-    lat: 17.4435,
-    lng: 78.4532,
-  },
-  'bakri@gmail.com': {
-    id: 8,
-    name: 'bakri Giri',
-    rating: 5.0,
-    vehicleType: 'CAR',
-    model: 'Maruti Suzuki Dzire',
-    plateNumber: 'BK-34-2039',
-    city: 'Hyderabad',
-    lat: 17.4435,
-    lng: 78.4532,
-  },
-  'singhhimanshu85952@gmail.com': {
-    id: 16,
-    name: 'Himanshu Singh',
-    rating: 5.0,
-    vehicleType: 'CAR',
-    model: 'SafarX Prime Cab',
-    plateNumber: 'TS-09-UB-8888',
-    city: 'Hyderabad',
-    lat: 17.4435,
-    lng: 78.4532,
-  },
-  'car.driver1@ride.com': {
-    id: 11,
-    name: 'Rajesh Khanna',
-    rating: 4.9,
-    vehicleType: 'CAR',
-    model: 'Maruti Suzuki Dzire',
-    plateNumber: 'DL-8C-CC-3001',
-    city: 'Delhi NCR',
-    lat: 28.6140,
-    lng: 77.2095,
-  },
-  'bike.driver1@ride.com': {
-    id: 6,
-    name: 'Vikram Singh',
-    rating: 4.9,
-    vehicleType: 'BIKE',
-    model: 'Hero Splendor Plus',
-    plateNumber: 'DL-3S-BB-2001',
-    city: 'Delhi NCR',
-    lat: 28.6145,
-    lng: 77.2085,
-  },
-  'auto.driver1@ride.com': {
-    id: 1,
-    name: 'Ramesh Kumar',
-    rating: 4.7,
-    vehicleType: 'AUTO',
-    model: 'Bajaj RE Compact',
-    plateNumber: 'DL-1R-AA-1001',
-    city: 'Delhi NCR',
-    lat: 28.6139,
-    lng: 77.2090,
-  },
-};
-
-function getInitialDriverProfile(userEmail) {
-  const savedId = getStorageItem('driverId');
-  const normalizedEmail = (userEmail || getStorageItem('userEmail') || '').toLowerCase().trim();
-
-  const storedVehicleType = getStorageItem('driverVehicleType');
-  const storedVehicleModel = getStorageItem('driverVehicleModel');
-  const storedPlate = getStorageItem('driverPlateNumber');
-  if (storedVehicleModel) {
-    const vType = (storedVehicleType || 'CAR').toUpperCase();
-    const vModel = storedVehicleModel;
-    const vPlate = storedPlate || (vType === 'BIKE' ? 'TS-09-GK-2026' : 'TS-09-UB-8888');
-
-    return {
-      id: savedId ? Number(savedId) : 1,
-      name: resolveUserName(getStorageItem('userName'), normalizedEmail),
-      rating: 5.0,
-      vehicleType: vType,
-      model: vModel,
-      plateNumber: vPlate,
-      city: '',
-      lat: null,
-      lng: null,
-    };
-  }
-
-  if (normalizedEmail && KNOWN_DRIVERS[normalizedEmail]) {
-    const base = { ...KNOWN_DRIVERS[normalizedEmail] };
-    if (savedId) base.id = Number(savedId);
-    base.name = resolveUserName(base.name, normalizedEmail);
-    return base;
-  }
-
-  const fallbackId = savedId
-    ? Number(savedId)
-    : 1;
-
-  const fallbackVehicle =
-    storedVehicleType ||
-    (storedVehicleType === 'AUTO' || storedVehicleType === 'BIKE' ? storedVehicleType : 'CAR');
-
-  return {
-    id: fallbackId,
-    name: resolveUserName(null, normalizedEmail),
-    rating: 5.0,
-    vehicleType: fallbackVehicle,
-    model: fallbackVehicle === 'BIKE' ? 'Hero Splendor Plus' : fallbackVehicle === 'AUTO' ? 'Bajaj RE Compact' : 'Maruti Suzuki Dzire',
-    plateNumber: 'TS-09-UB-8888',
+    vehicleType: '',
+    model: '',
+    plateNumber: '',
     city: '',
     lat: null,
     lng: null,
-  };
-}
-
-export default function DriverDashboard({ token, userEmail: rawUserEmail }) {
-  const userEmail = (rawUserEmail || '').trim().toLowerCase();
-  const [driverProfile, setDriverProfile] = useState(() => getInitialDriverProfile(userEmail));
-  const [currentCoords, setCurrentCoords] = useState(() => {
-    const prof = getInitialDriverProfile(userEmail);
-    return {
-      lat: prof.lat || 17.4435,
-      lng: prof.lng || 78.4532,
-    };
+  }));
+  const [loadedToken, setLoadedToken] = useState(null);
+  const isProfileLoading = Boolean(token) && loadedToken !== token;
+  const [currentCoords, setCurrentCoords] = useState({
+    lat: 17.4435,
+    lng: 78.4532,
   });
+  const currentCoordsRef = useRef(currentCoords);
+
+  useEffect(() => {
+    currentCoordsRef.current = currentCoords;
+  }, [currentCoords]);
 
   useEffect(() => {
     if (navigator.geolocation) {
@@ -283,9 +149,11 @@ export default function DriverDashboard({ token, userEmail: rawUserEmail }) {
           console.warn('[DriverDashboard] Failed to persist location to backend DB:', err);
         }
 
-        wsService.ensureConnected().then(() => {
-          wsService.sendLocationUpdate(activeTrip?.rideId || 0, driverProfile.id, lat, lng);
-        }).catch(() => {});
+        if (driverProfile.id) {
+          wsService.ensureConnected().then(() => {
+            wsService.sendLocationUpdate(activeTrip?.rideId || 0, driverProfile.id, lat, lng);
+          }).catch(() => {});
+        }
 
         setIsUpdatingLocation(false);
         setStatusMessage({
@@ -310,18 +178,7 @@ export default function DriverDashboard({ token, userEmail: rawUserEmail }) {
   const [editVehicleModel, setEditVehicleModel] = useState('');
   const [editPlateNumber, setEditPlateNumber] = useState('');
 
-  useEffect(() => {
-    const resolved = getInitialDriverProfile(userEmail);
-    setDriverProfile(resolved);
-    if (resolved.lat && resolved.lng) {
-      setCurrentCoords({ lat: resolved.lat, lng: resolved.lng });
-    }
-  }, [userEmail]);
-
-  const [isDriverVerified, setIsDriverVerified] = useState(() => {
-    const saved = getStorageItem('driverId');
-    return Boolean(saved);
-  });
+  const [isDriverVerified, setIsDriverVerified] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -330,55 +187,70 @@ export default function DriverDashboard({ token, userEmail: rawUserEmail }) {
         const res = await apiClient.get('/api/auth/me');
         if (res.data && isMounted) {
           const data = res.data;
-          const realId = data.driverId ? Number(data.driverId) : null;
+          const parsed = extractDriverVehicleInfo(data);
+          const realId = parsed.driverId;
+
+          clearDriverVehicleCache();
+
           if (realId) {
             setStorageItem('driverId', String(realId));
             setIsDriverVerified(true);
+          } else {
+            setIsDriverVerified(false);
           }
+
           if (data.currentLat && data.currentLng) {
             setCurrentCoords({ lat: data.currentLat, lng: data.currentLng });
           }
           if (data.status) {
             setIsOnline(data.status === 'AVAILABLE');
           }
-          const realName = resolveUserName(data.name, userEmail);
 
-          setDriverProfile((prev) => {
-            const currentStoredType = getStorageItem('driverVehicleType');
-            const currentStoredModel = getStorageItem('driverVehicleModel');
-            const currentStoredPlate = getStorageItem('driverPlateNumber');
+          const realName = resolveUserName(
+            data.name || data.fullName || data.driverName || data.driver?.name,
+            data.email || userEmail
+          );
+          if (realName) {
+            setStorageItem('userName', realName);
+          }
+          if (parsed.vehicleType) {
+            setStorageItem('driverVehicleType', parsed.vehicleType);
+          }
+          if (parsed.model) {
+            setStorageItem('driverVehicleModel', parsed.model);
+          }
+          if (parsed.plateNumber) {
+            setStorageItem('driverPlateNumber', parsed.plateNumber);
+          }
 
-            const effectiveType = (data.vehicleType || prev?.vehicleType || currentStoredType || 'CAR').toUpperCase();
-            const effectiveModel = data.vehicleModel || prev?.model || currentStoredModel || (effectiveType === 'BIKE' ? 'Hero Splendor Plus' : effectiveType === 'AUTO' ? 'Bajaj RE Compact' : 'Maruti Suzuki Dzire');
-            const effectivePlate = (data.plateNumber || prev?.plateNumber || currentStoredPlate || 'TS-09-UB-8888').toUpperCase();
+          const activeProfile = {
+            id: realId,
+            driverId: realId,
+            name: realName,
+            vehicleType: parsed.vehicleType,
+            model: parsed.model,
+            plateNumber: parsed.plateNumber,
+            rating: data.rating ?? data.driver?.rating ?? 5.0,
+            city: data.city || data.operatingCity || '',
+          };
 
-            const activeProfile = {
-              ...prev,
-              id: realId || prev?.id || 1,
-              driverId: realId || prev?.driverId || prev?.id || 1,
-              name: realName || prev?.name,
-              vehicleType: effectiveType,
-              model: effectiveModel,
-              plateNumber: effectivePlate,
-              rating: data.rating || prev?.rating || 5.0,
-            };
-
-            registerDriverProfile(activeProfile);
-            setStorageItem('driverVehicleType', effectiveType);
-            setStorageItem('driverVehicleModel', effectiveModel);
-            setStorageItem('driverPlateNumber', effectivePlate);
-
-            return activeProfile;
-          });
+          setDriverProfile(activeProfile);
+          registerDriverProfile(activeProfile);
 
           if (realId) {
+            const targetLat = data.currentLat ?? currentCoordsRef.current.lat;
+            const targetLng = data.currentLng ?? currentCoordsRef.current.lng;
             wsService.ensureConnected().then(() => {
-              wsService.sendLocationUpdate(0, realId, currentCoords.lat, currentCoords.lng);
+              wsService.sendLocationUpdate(0, realId, targetLat, targetLng);
             }).catch(() => {});
           }
         }
       } catch (err) {
         console.warn('[DriverDashboard] Backend driver profile sync issue:', err);
+      } finally {
+        if (isMounted) {
+          setLoadedToken(token);
+        }
       }
     };
 
@@ -405,9 +277,11 @@ export default function DriverDashboard({ token, userEmail: rawUserEmail }) {
           console.warn('[DriverDashboard] Throttled location sync error:', e);
         }
 
-        wsService.ensureConnected().then(() => {
-          wsService.sendLocationUpdate(activeTrip?.rideId || 0, driverProfile.id, lat, lng);
-        }).catch(() => {});
+        if (driverProfile.id) {
+          wsService.ensureConnected().then(() => {
+            wsService.sendLocationUpdate(activeTrip?.rideId || 0, driverProfile.id, lat, lng);
+          }).catch(() => {});
+        }
       };
 
       const watchId = navigator.geolocation.watchPosition(
@@ -823,12 +697,13 @@ export default function DriverDashboard({ token, userEmail: rawUserEmail }) {
 
       const res = await apiClient.put('/api/driver/vehicle', payload);
       const resData = res.data || {};
+      const parsed = extractDriverVehicleInfo(resData);
 
       const updated = {
         ...driverProfile,
-        vehicleType: resData.vehicleType || cleanType,
-        model: resData.model || cleanModel,
-        plateNumber: resData.plateNumber || cleanPlate,
+        vehicleType: parsed.vehicleType || cleanType,
+        model: parsed.model || cleanModel,
+        plateNumber: parsed.plateNumber || cleanPlate,
         isCustomEdit: true,
       };
       setDriverProfile(updated);
@@ -984,15 +859,25 @@ export default function DriverDashboard({ token, userEmail: rawUserEmail }) {
                   <span>•</span>
                   <span className="inline-flex items-center gap-1.5 bg-[#FFF0F4] dark:bg-neutral-800 border border-[#F3D1DC] dark:border-neutral-700 px-2.5 py-0.5 rounded-lg text-[#1F1218] dark:text-neutral-200">
                     <span>Driver ID:</span>
-                    <strong className="text-[#1F1218] dark:text-white font-mono">#{driverProfile.id}</strong>
+                    <strong className="text-[#1F1218] dark:text-white font-mono">#{driverProfile.id ?? '—'}</strong>
                   </span>
                   <span>•</span>
-                  <span className="font-mono text-[#9F1239] dark:text-amber-400 font-bold">Plate: {driverProfile.plateNumber}</span>
+                  <span className="font-mono text-[#9F1239] dark:text-amber-400 font-bold">Plate: {driverProfile.plateNumber || '—'}</span>
                   <span>•</span>
-                  <span className="text-[#1F1218] dark:text-neutral-200 font-bold">{driverProfile.vehicleType}</span>
+                  <span className="text-[#1F1218] dark:text-neutral-200 font-bold">{driverProfile.vehicleType || (isProfileLoading ? 'SYNCING' : '—')}</span>
                   <span>•</span>
                   <span className="px-2.5 py-0.5 bg-[#FCE7EE] text-[#9F1239] border border-[#F4B8CA] rounded-md font-sans text-[11px] font-bold dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700">
-                    Matches: {driverProfile.vehicleType === 'CAR' ? 'SafarX AC & Sedan Premier' : driverProfile.vehicleType === 'BIKE' ? 'Bike' : 'Auto'}
+                    {driverProfile.vehicleType
+                      ? `Matches: ${
+                          driverProfile.vehicleType === 'CAR'
+                            ? 'SafarX AC & Sedan Premier'
+                            : driverProfile.vehicleType === 'BIKE'
+                            ? 'Bike'
+                            : 'Auto'
+                        }`
+                      : isProfileLoading
+                      ? 'Syncing vehicle...'
+                      : 'No vehicle assigned'}
                   </span>
                 </div>
               </div>
@@ -1006,7 +891,7 @@ export default function DriverDashboard({ token, userEmail: rawUserEmail }) {
 
               <div className="bg-[#FFF0F4] dark:bg-neutral-800 border border-[#F3D1DC] dark:border-neutral-700 rounded-2xl px-5 py-3 text-xs space-y-0.5 shadow-sm">
                 <div className="text-[10px] text-[#664D58] dark:text-amber-400 uppercase font-black tracking-wider">Vehicle Model</div>
-                <div className="font-black text-[#9F1239] dark:text-amber-300">{driverProfile.model || 'Standard'}</div>
+                <div className="font-black text-[#9F1239] dark:text-amber-300">{driverProfile.model || (isProfileLoading ? 'Syncing...' : '—')}</div>
               </div>
 
               <button

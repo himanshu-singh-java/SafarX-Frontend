@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { setAuthToken, setStorageItem, parseJwt } from '../utils/auth';
+import { setAuthToken, clearAuthToken, setStorageItem, parseJwt, extractDriverVehicleInfo } from '../utils/auth';
 import apiClient from '../utils/apiClient';
 import { API_BASE_URL } from '../config';
 
@@ -62,6 +62,7 @@ export default function AuthPage({ onLoginSuccess, sessionExpired }) {
       const token = rawToken.replace(/^["']|["']$/g, '').trim();
 
       if (token && token !== 'Fail') {
+        clearAuthToken();
         let resolvedRole = 'ROLE_RIDER';
         let resolvedRiderId = null;
         try {
@@ -74,7 +75,11 @@ export default function AuthPage({ onLoginSuccess, sessionExpired }) {
             resolvedRiderId = meRes.data.riderId;
             setStorageItem('riderId', String(meRes.data.riderId));
           }
-          if (meRes.data?.driverId) setStorageItem('driverId', String(meRes.data.driverId));
+          const parsedVehicle = extractDriverVehicleInfo(meRes.data);
+          if (parsedVehicle.driverId) setStorageItem('driverId', String(parsedVehicle.driverId));
+          if (parsedVehicle.vehicleType) setStorageItem('driverVehicleType', parsedVehicle.vehicleType);
+          if (parsedVehicle.model) setStorageItem('driverVehicleModel', parsedVehicle.model);
+          if (parsedVehicle.plateNumber) setStorageItem('driverPlateNumber', parsedVehicle.plateNumber);
 
           if (resolvedRole === 'ROLE_RIDER' && !resolvedRiderId) {
             try {
@@ -258,6 +263,7 @@ export default function AuthPage({ onLoginSuccess, sessionExpired }) {
           const rawToken = typeof loginRes.data === 'string' ? loginRes.data : loginRes.data?.token || '';
           const token = rawToken.replace(/^["']|["']$/g, '').trim();
 
+          clearAuthToken();
           let resolvedRole = 'ROLE_RIDER';
           let resolvedRiderId = null;
 

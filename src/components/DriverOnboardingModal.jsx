@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { setAuthToken, setStorageItem } from '../utils/auth';
+import { setAuthToken, clearAuthToken, setStorageItem, extractDriverVehicleInfo } from '../utils/auth';
 import apiClient from '../utils/apiClient';
 import { registerDriverProfile } from '../utils/driverDirectory';
 
@@ -275,30 +275,34 @@ function DriverOnboardingModalContent({
       setSuccessMessage('🎉 Partner Account & Vehicle Registered! Welcome to SafarX Fleet.');
 
       try {
+        clearAuthToken();
+        const parsed = extractDriverVehicleInfo(data);
         const normalizedEmail = (data.email || email).trim().toLowerCase();
-        const resolvedDriverId = data.driverId ? String(data.driverId) : '';
-        const resolvedModel =
+        const resolvedDriverId = parsed.driverId ? String(parsed.driverId) : data.driverId ? String(data.driverId) : '';
+        const submittedModel =
           vehicleType === 'CAR'
             ? (carModel.trim() || 'Maruti Suzuki Dzire')
             : vehicleType === 'BIKE'
-            ? (bikeType === 'SCOOTER' ? (bikeModel.trim() || 'Honda Activa (Scooter)') : (bikeModel.trim() || 'Hero Splendor Plus'))
+            ? (bikeModel.trim() || 'Hero Splendor Plus')
             : (autoModel.trim() || 'Bajaj RE Compact');
-        const resolvedPlate = plateNumber.trim().toUpperCase();
+        const resolvedType = parsed.vehicleType || vehicleType.toUpperCase();
+        const resolvedModel = parsed.model || submittedModel;
+        const resolvedPlate = parsed.plateNumber || plateNumber.trim().toUpperCase();
 
         setAuthToken(data.token, normalizedEmail, 'ROLE_DRIVER');
         if (resolvedDriverId) setStorageItem('driverId', resolvedDriverId);
         setStorageItem('userEmail', normalizedEmail);
         setStorageItem('userName', fullName.trim());
         setStorageItem('userPhone', phone.trim());
-        setStorageItem('driverVehicleType', vehicleType);
+        setStorageItem('driverVehicleType', resolvedType);
         setStorageItem('driverVehicleModel', resolvedModel);
         setStorageItem('driverPlateNumber', resolvedPlate);
 
         const activeProfile = {
-          driverId: resolvedDriverId ? Number(resolvedDriverId) : 1,
-          id: resolvedDriverId ? Number(resolvedDriverId) : 1,
+          driverId: resolvedDriverId ? Number(resolvedDriverId) : null,
+          id: resolvedDriverId ? Number(resolvedDriverId) : null,
           name: fullName.trim(),
-          vehicleType: vehicleType,
+          vehicleType: resolvedType,
           model: resolvedModel,
           plateNumber: resolvedPlate,
           phone: phone.trim(),

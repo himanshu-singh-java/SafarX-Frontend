@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import AdminDashboard from './components/AdminDashboard';
 import RiderDashboard from './components/RiderDashboard';
@@ -11,7 +11,7 @@ import DriverOnboardingModal from './components/DriverOnboardingModal';
 import ThemeToggle from './components/ThemeToggle';
 import apiClient from './utils/apiClient';
 import wsService from './utils/websocket';
-import { getAuthToken, setAuthToken, clearAuthToken, parseJwt, getUserRole, getStorageItem, setStorageItem, resolveUserName, AUTH_UNAUTHORIZED_EVENT } from './utils/auth';
+import { getAuthToken, clearAuthToken, parseJwt, getUserRole, getStorageItem, setStorageItem, resolveUserName, extractDriverVehicleInfo, AUTH_UNAUTHORIZED_EVENT } from './utils/auth';
 
 function App() {
   const location = useLocation();
@@ -124,8 +124,18 @@ function App() {
                   })
                   .catch(() => {});
               }
-              if (profile.driverId) {
-                setStorageItem('driverId', String(profile.driverId));
+              const parsedVehicle = extractDriverVehicleInfo(profile);
+              if (parsedVehicle.driverId) {
+                setStorageItem('driverId', String(parsedVehicle.driverId));
+              }
+              if (parsedVehicle.vehicleType) {
+                setStorageItem('driverVehicleType', parsedVehicle.vehicleType);
+              }
+              if (parsedVehicle.model) {
+                setStorageItem('driverVehicleModel', parsedVehicle.model);
+              }
+              if (parsedVehicle.plateNumber) {
+                setStorageItem('driverPlateNumber', parsedVehicle.plateNumber);
               }
               if (profile.role) {
                 setUserRole(profile.role);
@@ -137,6 +147,14 @@ function App() {
             }
           })
           .catch((err) => {
+            if (err?.response?.status === 401) {
+              clearAuthToken();
+              setToken(null);
+              setUserEmail('');
+              setUserName('');
+              setUserRole('ROLE_RIDER');
+              setViewMode('rider');
+            }
             console.debug('[App] Background profile sync:', err?.response?.status || err?.message);
           });
       }
@@ -177,10 +195,26 @@ function App() {
   }, [location.pathname, token, navigate]);
 
   useEffect(() => {
+    const protectedPaths = ['/dashboard', '/driver', '/admin'];
+    if (!token && !getAuthToken() && protectedPaths.includes(location.pathname)) {
+      navigate('/login', { replace: true });
+      return;
+    }
+
     const params = new URLSearchParams(location.search);
     const oauthError = params.get('error');
+    const hasExpiredParam = params.has('sessionExpired') || params.has('expired');
+
+    if (hasExpiredParam && location.pathname === '/login') {
+      params.delete('sessionExpired');
+      params.delete('expired');
+      const remaining = params.toString();
+      navigate(remaining ? `/login?${remaining}` : '/login', { replace: true });
+    }
+
     if ((location.pathname === '/login' || oauthError) && !token) {
       setAuthModalMode('login');
+      setSessionExpired(false);
       if (oauthError === 'unverified_email') {
         setAuthAlertNotice('Your Google account email is not verified. Please verify it or sign up with email & password.');
       } else if (oauthError === 'oauth_failed') {
@@ -189,10 +223,12 @@ function App() {
         setAuthAlertNotice('⚠️ This email is registered with password. Please enter your password to sign in.');
       } else if (oauthError) {
         setAuthAlertNotice(`Notice: ${oauthError.replace(/_/g, ' ')}`);
+      } else {
+        setAuthAlertNotice('');
       }
       setIsAuthModalOpen(true);
     }
-  }, [location.pathname, location.search, token]);
+  }, [location.pathname, location.search, token, navigate]);
 
   useEffect(() => {
     const currentToken = getAuthToken();
@@ -222,7 +258,18 @@ function App() {
     setIsAuthModalOpen(true);
   };
 
+  const handleCloseAuthModal = () => {
+    setIsAuthModalOpen(false);
+    setSessionExpired(false);
+    setAuthAlertNotice('');
+    if (location.pathname === '/login') {
+      navigate('/', { replace: true });
+    }
+  };
+
   const handleLoginSuccess = (newToken, email, explicitRole) => {
+    setSessionExpired(false);
+    setAuthAlertNotice('');
     setToken(newToken);
     setUserEmail(email);
     const resolvedName = resolveUserName(getStorageItem('userName'), email);
@@ -252,12 +299,18 @@ function App() {
   };
 
   const handleDriverOnboardingSuccess = (newToken, email, driverId) => {
+    setSessionExpired(false);
+    setAuthAlertNotice('');
     setToken(newToken);
     setUserEmail(email);
     const resolvedName = resolveUserName(getStorageItem('userName'), email);
     setUserName(resolvedName);
     setStorageItem('userName', resolvedName);
     setUserRole('ROLE_DRIVER');
+    setStorageItem('userRole', 'ROLE_DRIVER');
+    if (driverId) {
+      setStorageItem('driverId', String(driverId));
+    }
     setViewMode('driver');
     setIsDriverOnboardingOpen(false);
     if (location.pathname === '/login') {
@@ -268,7 +321,9 @@ function App() {
   const handleLogout = () => {
     try {
       wsService.disconnect();
-    } catch (e) {}
+    } catch {
+      void 0;
+    }
     clearAuthToken();
     setToken(null);
     setUserEmail('');
@@ -276,6 +331,7 @@ function App() {
     setUserRole('ROLE_RIDER');
     setViewMode('rider');
     setSessionExpired(false);
+    setAuthAlertNotice('');
     navigate('/login');
   };
 
@@ -437,6 +493,7 @@ function App() {
       <main className="flex-1">
         {viewMode === 'driver' ? (
           <DriverDashboard
+            key={userEmail || token || 'driver'}
             token={token}
             userEmail={userEmail}
           />
@@ -465,12 +522,14 @@ function App() {
       <AuthModal
         isOpen={isAuthModalOpen}
         initialMode={authModalMode}
-        onClose={() => setIsAuthModalOpen(false)}
+        onClose={handleCloseAuthModal}
         onLoginSuccess={handleLoginSuccess}
         sessionExpired={sessionExpired}
         alertNotice={authAlertNotice}
         onSwitchToDriverOnboard={() => {
           setIsAuthModalOpen(false);
+          setSessionExpired(false);
+          setAuthAlertNotice('');
           setIsDriverOnboardingOpen(true);
         }}
       />

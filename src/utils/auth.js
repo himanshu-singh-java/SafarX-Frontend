@@ -42,7 +42,9 @@ export const getStorageItem = (key) => {
       }
       return sessionVal;
     }
-  } catch (e) {}
+  } catch {
+    void 0;
+  }
 
   try {
     const localVal = localStorage.getItem(key);
@@ -53,12 +55,18 @@ export const getStorageItem = (key) => {
       }
       return localVal;
     }
-  } catch (e) {}
+  } catch {
+    void 0;
+  }
 
   if (key === 'userName') {
-    const email = sessionStorage.getItem('userEmail') || localStorage.getItem('userEmail');
-    if (email) {
-      return resolveUserName(null, email);
+    try {
+      const email = sessionStorage.getItem('userEmail') || localStorage.getItem('userEmail');
+      if (email) {
+        return resolveUserName(null, email);
+      }
+    } catch {
+      return null;
     }
   }
 
@@ -71,11 +79,15 @@ export const setStorageItem = (key, value) => {
 
   try {
     sessionStorage.setItem(key, strVal);
-  } catch (e) {}
+  } catch {
+    void 0;
+  }
 
   try {
     localStorage.setItem(key, strVal);
-  } catch (e) {}
+  } catch {
+    void 0;
+  }
 };
 
 export const getRiderId = () => {
@@ -90,16 +102,132 @@ export const getRiderId = () => {
 export const removeStorageItem = (key) => {
   try {
     sessionStorage.removeItem(key);
-  } catch (e) {}
+  } catch {
+    void 0;
+  }
   try {
     localStorage.removeItem(key);
-  } catch (e) {}
+  } catch {
+    void 0;
+  }
+};
+
+export const clearDriverVehicleCache = () => {
+  const driverKeys = [
+    'driverId',
+    'driverVehicleType',
+    'driverVehicleModel',
+    'driverPlateNumber',
+    'safarx_drivers_registry',
+    'activeRide',
+    'rideId',
+    'driverActiveTrip',
+  ];
+  driverKeys.forEach(removeStorageItem);
+};
+
+export const extractDriverVehicleInfo = (data = {}) => {
+  if (!data || typeof data !== 'object') {
+    return { driverId: null, vehicleType: '', model: '', plateNumber: '' };
+  }
+  const v = data.vehicle && typeof data.vehicle === 'object' ? data.vehicle : {};
+  const d = data.driver && typeof data.driver === 'object' ? data.driver : {};
+
+  const rawDriverId = data.driverId ?? d.driverId ?? d.id ?? v.driverId ?? null;
+  const driverId =
+    rawDriverId != null && !isNaN(Number(rawDriverId)) && Number(rawDriverId) > 0
+      ? Number(rawDriverId)
+      : null;
+
+  const rawModel =
+    data.vehicleModelName ||
+    data.vehicleModel ||
+    data.model ||
+    data.carModel ||
+    data.bikeModel ||
+    data.autoModel ||
+    v.vehicleModelName ||
+    v.vehicleModel ||
+    v.model ||
+    v.carModel ||
+    v.bikeModel ||
+    v.autoModel ||
+    d.vehicleModelName ||
+    d.vehicleModel ||
+    d.model ||
+    '';
+
+  const model = typeof rawModel === 'string' ? rawModel.trim() : '';
+
+  const rawType =
+    data.vehicleType ||
+    v.vehicleType ||
+    d.vehicleType ||
+    (data.bikeModel || v.bikeModel
+      ? 'BIKE'
+      : data.autoModel || v.autoModel
+      ? 'AUTO'
+      : data.carModel || v.carModel
+      ? 'CAR'
+      : '');
+
+  const vehicleType = typeof rawType === 'string' ? rawType.trim().toUpperCase() : '';
+
+  const rawPlate =
+    data.plateNumber ||
+    data.vehicleNumber ||
+    v.plateNumber ||
+    v.vehicleNumber ||
+    d.plateNumber ||
+    d.vehicleNumber ||
+    '';
+
+  const plateNumber = typeof rawPlate === 'string' ? rawPlate.trim().toUpperCase() : '';
+
+  return { driverId, vehicleType, model, plateNumber };
+};
+
+export const parseJwt = (token) => {
+  if (!token) return null;
+  try {
+    const base64Url = token.split('.')[1];
+    if (!base64Url) return null;
+    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+    const jsonPayload = decodeURIComponent(
+      atob(base64)
+        .split('')
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join('')
+    );
+    return JSON.parse(jsonPayload);
+  } catch {
+    return null;
+  }
+};
+
+export const clearAuthToken = () => {
+  const keys = Array.from(
+    new Set([
+      ...TAB_SCOPED_KEYS,
+      'safarx_drivers_registry',
+      'activeRide',
+      'rideId',
+      'driverActiveTrip',
+    ])
+  );
+  keys.forEach(removeStorageItem);
 };
 
 export const getAuthToken = () => {
   const token = getStorageItem('jwtToken') || getStorageItem('token');
   if (token && token !== 'null' && token !== 'undefined') {
-    return token.trim();
+    const clean = token.trim();
+    const decoded = parseJwt(clean);
+    if (decoded?.exp && typeof decoded.exp === 'number' && decoded.exp * 1000 < Date.now()) {
+      clearAuthToken();
+      return null;
+    }
+    return clean;
   }
   return null;
 };
@@ -137,21 +265,6 @@ export const setAuthToken = (token, email = '', role = '') => {
   }
 };
 
-export const clearAuthToken = () => {
-  const keys = [
-    'jwtToken',
-    'token',
-    'userEmail',
-    'userRole',
-    'userName',
-    'userPhone',
-    'riderId',
-    'driverId',
-    'profileCompleted',
-  ];
-  keys.forEach(removeStorageItem);
-};
-
 export const getAuthHeaders = (extraHeaders = {}) => {
   const token = getAuthToken();
   const headers = { ...extraHeaders };
@@ -163,31 +276,16 @@ export const getAuthHeaders = (extraHeaders = {}) => {
 
 export const handleAuthResponse = (response) => {
   if (response && response.status === 401) {
+    const hadSession = Boolean(getAuthToken());
     clearAuthToken();
-    window.dispatchEvent(
-      new CustomEvent(AUTH_UNAUTHORIZED_EVENT, {
-        detail: { status: response.status },
-      })
-    );
+    if (hadSession) {
+      window.dispatchEvent(
+        new CustomEvent(AUTH_UNAUTHORIZED_EVENT, {
+          detail: { status: response.status },
+        })
+      );
+    }
     return true;
   }
   return false;
-};
-
-export const parseJwt = (token) => {
-  if (!token) return null;
-  try {
-    const base64Url = token.split('.')[1];
-    if (!base64Url) return null;
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
-    );
-    return JSON.parse(jsonPayload);
-  } catch {
-    return null;
-  }
 };

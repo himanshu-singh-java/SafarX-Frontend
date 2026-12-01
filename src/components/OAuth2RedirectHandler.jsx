@@ -1,6 +1,6 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { setAuthToken, parseJwt, setStorageItem } from '../utils/auth';
+import { setAuthToken, clearAuthToken, parseJwt, setStorageItem, extractDriverVehicleInfo } from '../utils/auth';
 import apiClient from '../utils/apiClient';
 
 export default function OAuth2RedirectHandler() {
@@ -32,6 +32,7 @@ export default function OAuth2RedirectHandler() {
         return;
       }
 
+      clearAuthToken();
       const cleanToken = token.trim();
       const decoded = parseJwt(cleanToken);
       const email = decoded?.sub || '';
@@ -82,8 +83,18 @@ export default function OAuth2RedirectHandler() {
               console.warn('OAuth2 auto-profile creation error:', autoErr);
             }
           }
-          if (meRes.data.driverId) {
-            setStorageItem('driverId', String(meRes.data.driverId));
+          const parsedVehicle = extractDriverVehicleInfo(meRes.data);
+          if (parsedVehicle.driverId) {
+            setStorageItem('driverId', String(parsedVehicle.driverId));
+          }
+          if (parsedVehicle.vehicleType) {
+            setStorageItem('driverVehicleType', parsedVehicle.vehicleType);
+          }
+          if (parsedVehicle.model) {
+            setStorageItem('driverVehicleModel', parsedVehicle.model);
+          }
+          if (parsedVehicle.plateNumber) {
+            setStorageItem('driverPlateNumber', parsedVehicle.plateNumber);
           }
         }
       } catch (err) {
